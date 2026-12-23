@@ -1,0 +1,76 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https:; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Opportunity Scout — Open Agentic Website</title>
+<link rel="alternate" type="application/json" href="agent-manifest.json">
+<style>
+:root{--bg:#0b1020;--card:#141b33;--ink:#e8ecf8;--mut:#9fb0d8;--acc:#4f7cff;--go:#22c55e;--cau:#f59e0b;--pass:#ef4444}
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;max-width:760px;margin:0 auto;padding:1.2rem;background:var(--bg);color:var(--ink);line-height:1.5}
+h1{margin:.2em 0}.sub{color:var(--mut)}label{display:block;font-size:.85rem;color:var(--mut);margin-top:.7rem}
+input{width:100%;padding:.7rem;margin:.25rem 0;border-radius:8px;border:1px solid #334;background:var(--card);color:#fff}
+input[type=checkbox]{width:auto}button{padding:.75rem 1.1rem;border-radius:8px;border:0;background:var(--acc);color:#fff;font-weight:700;cursor:pointer;margin:.6rem .4rem 0 0}
+button.ghost{background:#26315c}button:focus-visible,input:focus-visible{outline:3px solid #8fb0ff}
+.card{background:var(--card);border-radius:14px;padding:1.1rem;margin-top:1rem}
+.verdict{font-size:2rem;font-weight:900}.GO{color:var(--go)}.CAUTION{color:var(--cau)}.PASS{color:var(--pass)}
+pre{white-space:pre-wrap;word-break:break-word;background:#0d1430;padding:1rem;border-radius:8px;overflow:auto}
+a{color:#8fb0ff}.row{display:flex;flex-wrap:wrap;gap:.4rem}details{margin-top:1rem}
+@media(max-width:520px){.verdict{font-size:1.6rem}}
+</style></head><body>
+<h1>🔭 Opportunity Scout</h1>
+<p class="sub">Three agents — deadline, eligibility, trust — check an online opportunity before you commit time or money. Runs in your browser. No key needed. Other agentic websites can call this network.</p>
+<div class="row" role="group" aria-label="Presets">
+<button class="ghost" data-preset="go">Free hackathon</button>
+<button class="ghost" data-preset="fee">Paid fee</button>
+<button class="ghost" data-preset="scam">Pressure scam</button>
+</div>
+<label for="name">Opportunity name</label><input id="name" value="Example Hackathon" maxlength="120">
+<label for="deadline">Deadline (ISO, with timezone)</label><input id="deadline" value="2027-01-11T16:00:00Z">
+<label for="fee">Submission fee USD (blank = unverified, 0 = free)</label><input id="fee" type="number" min="0" step="0.01" value="0">
+<label for="rules">Official rules URL (https)</label><input id="rules" value="https://example.com/rules" inputmode="url">
+<label><input id="pressure" type="checkbox"> Urgency pressure tactics</label>
+<label><input id="wallet" type="checkbox"> Wallet connect demanded before details</label>
+<details><summary>Live page check + optional BYOK (key stays in memory, never stored)</summary>
+<label for="live">Live page URL to fetch signals from (https, CORS permitting)</label><input id="live" placeholder="https://…">
+<label for="byokKey">BYOK API key (optional, memory only)</label><input id="byokKey" type="password" autocomplete="off">
+<label for="byokEndpoint">BYOK endpoint (OpenAI-compatible https)</label><input id="byokEndpoint" value="https://api.openai.com/v1/chat/completions">
+</details>
+<button id="run">Ask the agent network</button>
+<button id="copy" class="ghost">Copy verdict JSON</button>
+<section class="card" aria-live="polite">
+<div id="verdict" class="verdict">Loading agent network…</div>
+<div id="reasons"></div><pre id="out"></pre>
+</section>
+<p><a href="agent-network.json">agent-network.json</a> · <a href="agent-manifest.json">agent-manifest.json</a> · <a href="runtime.js">runtime.js</a> · <a href=".well-known/agent.json">.well-known/agent.json</a></p>
+<script src="runtime.js"></script><script>
+"use strict";
+const $=id=>document.getElementById(id),out=$('out'),verdictEl=$('verdict'),reasonsEl=$('reasons');
+let last=null;
+OpportunityScout.load().then(n=>{verdictEl.textContent='Ready';out.textContent='Network loaded: '+n.metadata.name+' (front agent: '+n.metadata.front_agent+', '+n.tools.length+' agents).';})
+.catch(e=>{verdictEl.textContent='Load error';out.textContent=String(e.message||e);});
+const presets={go:{name:'Example Hackathon',deadline:'2027-01-11T16:00:00Z',fee:'0',rules:'https://example.com/rules',pressure:false,wallet:false},
+fee:{name:'Paid Contest',deadline:'2027-01-11T16:00:00Z',fee:'15',rules:'https://example.com/rules',pressure:false,wallet:false},
+scam:{name:'Pressure Mint',deadline:'2027-01-11T16:00:00Z',fee:'0',rules:'',pressure:true,wallet:true}};
+document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{const p=presets[b.dataset.preset];
+ $('name').value=p.name;$('deadline').value=p.deadline;$('fee').value=p.fee;$('rules').value=p.rules;
+ $('pressure').checked=p.pressure;$('wallet').checked=p.wallet;run();});
+async function run(){
+ const feeRaw=$('fee').value.trim();
+ const input={name:$('name').value,deadlineIso:$('deadline').value.trim(),
+  feeUsd:feeRaw===''?undefined:Number(feeRaw),rulesUrl:$('rules').value.trim(),
+  pressure:$('pressure').checked,walletConnect:$('wallet').checked};
+ const live=$('live').value.trim();
+ if(live){out.textContent='Fetching live page signals…';
+  try{const txt=await OpportunityScout.fetchPageText(live);const s=OpportunityScout.extractSignals(txt);
+   input.liveSignals=s.signals;if(input.feeUsd===undefined&&s.facts.feeUsd!==undefined)input.feeUsd=s.facts.feeUsd;
+  }catch(e){input.liveSignals=['live fetch failed: '+String(e.message||e).slice(0,80)];}}
+ const r=OpportunityScout.scout(input);last=r;
+ verdictEl.textContent=r.verdict;verdictEl.className='verdict '+r.verdict;
+ reasonsEl.textContent=r.reasons.join(' · ');
+ out.textContent='Trace: '+r.trace.join('\n')+'\n'+JSON.stringify(r,null,2);
+ const key=$('byokKey').value;
+ if(key){try{const ex=await OpportunityScout.byokExplain(r,{key,endpoint:$('byokEndpoint').value.trim()});
+  out.textContent+='\n\nBYOK explanation: '+ex;}catch(e){out.textContent+='\n\nBYOK failed (verdict unchanged): '+String(e.message||e);}}
+}
+$('run').onclick=run;
+$('copy').onclick=async()=>{if(last&&navigator.clipboard)await navigator.clipboard.writeText(JSON.stringify(last,null,2));};
+</script></body></html>
